@@ -1,0 +1,54 @@
+import { saveRecord } from '../../lib/db'
+
+const VAT_RATE = 0.15
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' })
+  }
+
+  const { total_sales, total_purchases, output_vat_override, input_vat_override, quarter, year } = req.body
+
+  const sales = parseFloat(total_sales) || 0
+  const purchases = parseFloat(total_purchases) || 0
+
+  if (sales < 0 || purchases < 0) {
+    return res.status(400).json({ error: 'Amounts cannot be negative' })
+  }
+
+  const output_vat = output_vat_override != null
+    ? parseFloat(output_vat_override)
+    : parseFloat((sales * VAT_RATE).toFixed(2))
+
+  const input_vat = input_vat_override != null
+    ? parseFloat(input_vat_override)
+    : parseFloat((purchases * VAT_RATE).toFixed(2))
+
+  const net_vat = parseFloat((output_vat - input_vat).toFixed(2))
+
+  const record = {
+    quarter: quarter || 'Q1',
+    year: parseInt(year) || new Date().getFullYear(),
+    total_sales: sales,
+    total_purchases: purchases,
+    output_vat,
+    input_vat,
+    net_vat,
+  }
+
+  try {
+    const saved = saveRecord(record)
+    return res.status(200).json({
+      id: saved.id,
+      ...record,
+      status: net_vat > 0 ? 'payable' : net_vat < 0 ? 'refundable' : 'zero',
+    })
+  } catch (err) {
+    console.error('DB error:', err)
+    // Return result even if save fails
+    return res.status(200).json({
+      ...record,
+      status: net_vat > 0 ? 'payable' : net_vat < 0 ? 'refundable' : 'zero',
+    })
+  }
+}
